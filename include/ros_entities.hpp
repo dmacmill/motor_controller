@@ -7,6 +7,7 @@
 #include <Arduino.h>
 
 #include <micro_ros_platformio.h>
+#include <rmw/qos_profiles.h>
 
 #include <rcl/rcl.h>
 #include <rclc/rclc.h>
@@ -44,6 +45,19 @@ struct RosEntities {
     rcl_subscription_t cmd_vel_subcription;
     geometry_msgs__msg__Twist cmd_vel_msg;
 
+    const rmw_qos_profile_t cmd_vel_qos_profile =
+    {
+        RMW_QOS_POLICY_HISTORY_KEEP_LAST,
+        2,
+        RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT,
+        RMW_QOS_POLICY_DURABILITY_VOLATILE,
+        RMW_QOS_DEADLINE_DEFAULT,
+        RMW_QOS_LIFESPAN_DEFAULT,
+        RMW_QOS_POLICY_LIVELINESS_SYSTEM_DEFAULT,
+        RMW_QOS_LIVELINESS_LEASE_DURATION_DEFAULT,
+        false
+    };
+
     rclc_executor_t executor;
     rclc_support_t support;
     rcl_allocator_t allocator;
@@ -52,7 +66,6 @@ struct RosEntities {
     rcl_publisher_t diagnostics_publisher;
     rcl_timer_t diagnostics_timer;
     std_msgs__msg__String diagnostics_msg;
-
     std::stringstream diagnostics_ss;
 
 
@@ -117,11 +130,12 @@ std::unique_ptr<RosEntities>  microros_setup() {
 
 
     // Create subscriber
-    if (rclc_subscription_init_default(
+    if (rclc_subscription_init(
             &ros_entities->cmd_vel_subcription,
             &ros_entities->microros_node,
             ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Twist),
-            "/cmd_vel"
+            "/cmd_vel",
+            &ros_entities->cmd_vel_qos_profile
         ) != RCL_RET_OK) {
         ros_entities.reset();
     }
@@ -148,16 +162,16 @@ std::unique_ptr<RosEntities>  microros_setup() {
 
 
     // Create diagnostics publisher
-    if (rclc_publisher_init_default(
-            &ros_entities->diagnostics_publisher,
-            &ros_entities->microros_node,
-            ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String),
-            "/diagnostics"
-        ) != RCL_RET_OK) {
+    if (rclc_publisher_init(
+        &ros_entities->diagnostics_publisher,
+        &ros_entities->microros_node,
+        ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String),
+        "/diagnostics",
+        &rmw_qos_profile_default
+    ) != RCL_RET_OK) {
         ros_entities.reset();
     }
     ros_entities->publisher_initialized = true;
-
 
     // Create diagnostics timer
     if (rclc_timer_init_default(
