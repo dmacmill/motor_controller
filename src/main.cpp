@@ -21,7 +21,8 @@ const int resolution = 8;
 
 // Encoder state
 struct EncoderSnapshot {
-    volatile int count = 0; // todo: integer overflow/underflow, what do
+    // volatile int count = 0; 
+    volatile std::atomic<int> count; // todo: integer overflow/underflow, what do
     int prev_count = 0;
 
     double position = 0;
@@ -61,8 +62,8 @@ void cmd_vel_callback(const void * msgin) {
     const auto * twist_msg = static_cast<const geometry_msgs__msg__Twist *>(msgin);
     linearVelocity = twist_msg->linear.x;
     angularVelocity = twist_msg->angular.z;
-    // digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
 }
+
 void diagnostics_callback(rcl_timer_t * timer, int64_t last_call_time) {
     (void)timer;
     (void)last_call_time;
@@ -95,16 +96,20 @@ void diagnostics_callback(rcl_timer_t * timer, int64_t last_call_time) {
 // rising edge of the phase A signal (pos/vel) of the 1 motor
 void IRAM_ATTR HandleEncoderInterrupt1()
 {
-    digitalRead(ENCPULSEB1_PIN) == LOW ? ++m1.count : --m1.count;
-    // gpio_get_level((gpio_num_t)ENCPULSEB1_PIN) == LOW ? ++m1.count : --m1.count;
-    // (GPIO.in & (1UL << ENCPULSEB1_PIN)) == LOW ? ++m1.count : --m1.count;
+    digitalRead(ENCPULSEB1_PIN) == LOW ?
+      m1.count.fetch_add(1, std::memory_order_relaxed) : 
+      m1.count.fetch_sub(1, std::memory_order_relaxed);
+
+    // digitalRead(ENCPULSEB1_PIN) == LOW ? ++m1.count : --m1.count;
 }
 
 // rising edge of the phase A signal (pos/vel) of the 2 motor
 void IRAM_ATTR HandleEncoderInterrupt2()
 {
     // forwards = high because the motor is flipped around
-    digitalRead(ENCPULSEB2_PIN) == HIGH ? ++m2.count : --m2.count;
+    digitalRead(ENCPULSEB2_PIN) == HIGH ? 
+      m2.count.fetch_add(1, std::memory_order_relaxed) :
+      m2.count.fetch_sub(1, std::memory_order_relaxed);
 }
 
 void IRAM_ATTR HandleBtnInterrupt() 
@@ -114,17 +119,17 @@ void IRAM_ATTR HandleBtnInterrupt()
 
 /// @brief check in the main thread if the button was toggled, then perform
 /// button ops.
-void checkButton () {
-    if (pressed.exchange(false, std::memory_order_relaxed)) {
-        uint32_t now = millis();
-        // 100 ms debounce
-        if (now - lastTimeBtnPressed >= 100) {
-            lastTimeBtnPressed = now;
-            moving = !moving;
-            ros_entities->diagnostics_ss << "MOVING SET TO " << (moving?"TRUE\n":"FALSE\n");
-        }
-    }
-}
+// void checkButton () {
+//     if (pressed.exchange(false, std::memory_order_relaxed)) {
+//         uint32_t now = millis();
+//         // 100 ms debounce
+//         if (now - lastTimeBtnPressed >= 100) {
+//             lastTimeBtnPressed = now;
+//             moving = !moving;
+//             ros_entities->diagnostics_ss << "MOVING SET TO " << (moving?"TRUE\n":"FALSE\n");
+//         }
+//     }
+// }
 
 
 
@@ -178,7 +183,7 @@ void loop()
     // Checking microros2 agent loop
     checkAgentAndSpin(ros_entities); // also reconnects to microros
 
-    checkButton();
+    // checkButton();
 
     // Begin motor control loop, run every 20 ms (50 hz)
     if (now - lastControlRead >= 20000) {
@@ -197,7 +202,7 @@ void loop()
                 double targetVelocity1 = linearVelocity; // todo: change this to use inv. kinematics 
                 double err1 = abs(targetVelocity1) - abs(m1.velocity);
 
-                double kp_1 = 300.0;
+                double kp_1 = 400.0;
                 double ki_1 = 150.0; // todo: p is ok, but try higher i
                 double kd_1 = 10.0;
 
@@ -218,7 +223,7 @@ void loop()
                 double targetVelocity2 = linearVelocity; // todo: change this to use inv. kinematics
                 double err2 = abs(targetVelocity2) - abs(m2.velocity);
 
-                double kp_2 = 300.0;
+                double kp_2 = 400.0;
                 double ki_2 = 150.0;
                 double kd_2 = 10.0;
 
