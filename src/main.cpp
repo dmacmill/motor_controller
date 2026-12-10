@@ -34,6 +34,7 @@ EncoderSnapshot m1;
 EncoderSnapshot m2;
 
 // Wheel properties
+const double HALF_TRACK = 0.1143;                               // meters
 const double WHEEL_DIAMETER = 0.06;                             // meters
 const double WHEEL_CIRCUMFRENCE = WHEEL_DIAMETER * 3.141592653; // meters
 const double METERS_PER_COUNT = WHEEL_CIRCUMFRENCE / 1080;      // meters / count
@@ -199,7 +200,12 @@ void loop()
         else{
             if (pid) {
                 // PID control Motor 1 (left wheel)
-                double targetVelocity1 = linearVelocity; // todo: change this to use inv. kinematics 
+                // double targetVelocity1 = linearVelocity;
+                double targetVelocity1 = 0.0;
+                if (angularVelocity == 0.0)
+                    targetVelocity1 = linearVelocity;
+                else
+                    targetVelocity1 = linearVelocity - angularVelocity*HALF_TRACK;
                 double err1 = abs(targetVelocity1) - abs(m1.velocity);
 
                 double kp_1 = 400.0;
@@ -214,13 +220,18 @@ void loop()
                 // double newTargetVel1 = targetVelocity1 + u1;
                 dutyCycle1 = (int)constrain(u1, 0, 255);
 
-                if (linearVelocity > 0.0)
+                if (targetVelocity1 > 0.0)
                     m1_forward();
                 else
                     m1_backward();
 
                 // PID control Motor 2 (right wheel)
-                double targetVelocity2 = linearVelocity; // todo: change this to use inv. kinematics
+                // double targetVelocity2 = linearVelocity;
+                double targetVelocity2 = 0.0;
+                if (angularVelocity == 0.0)
+                    targetVelocity2 = linearVelocity;
+                else
+                    targetVelocity2 = linearVelocity + angularVelocity*HALF_TRACK;
                 double err2 = abs(targetVelocity2) - abs(m2.velocity);
 
                 double kp_2 = 400.0;
@@ -235,7 +246,7 @@ void loop()
                 //double newTargetVel2 = targetVelocity2 + u2;
                 dutyCycle2 = (int)constrain(u2, 0, 255);
 
-                if (linearVelocity > 0.0)
+                if (targetVelocity2 > 0.0)
                     m2_forward();
                 else
                     m2_backward();
