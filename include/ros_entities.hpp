@@ -248,6 +248,7 @@ bool agentConnected = false;
 void checkAgentAndSpin(std::unique_ptr<RosEntities> & ros_entities) {
     unsigned long now = millis();
 
+    // Check agent (1 hz)
     if (now - lastAgentCheck >= 1000) {
         lastAgentCheck = now;
 
@@ -262,14 +263,13 @@ void checkAgentAndSpin(std::unique_ptr<RosEntities> & ros_entities) {
         else if (ros_entities == nullptr) {
             ros_entities = microros_setup();
         }
+    }
 
-        // Spin ros nodes
-        if (ros_entities != nullptr) {
-            rclc_executor_spin_some(
-                &(ros_entities->executor),
-                RCL_MS_TO_NS(1)
-            );
-        }
-
+    // Spin ros nodes
+    if (ros_entities != nullptr) {
+        rclc_executor_spin_some(
+            &(ros_entities->executor),
+            RCL_MS_TO_NS(1)
+        );
     }
 }
