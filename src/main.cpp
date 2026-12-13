@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <atomic>
+#include <format>
 
 #include "soc/gpio_struct.h"
 
@@ -202,77 +203,110 @@ void loop()
                 // PID control Motor 1 (left wheel)
                 // double targetVelocity1 = linearVelocity;
                 double targetVelocity1 = 0.0;
-                if (angularVelocity == 0.0)
+                double u1 = 0.0;
+                if (angularVelocity < 0.05)
                     targetVelocity1 = linearVelocity;
                 else
                     targetVelocity1 = linearVelocity - angularVelocity*HALF_TRACK;
-                double err1 = abs(targetVelocity1) - abs(m1.velocity);
 
-                double kp_1 = 400.0;
-                double ki_1 = 150.0; // todo: p is ok, but try higher i
-                double kd_1 = 10.0;
+                if (abs(targetVelocity1) < 0.005) {
+                    errint1 = 0.0;
+                    errprev1 = 0.0;
+                    dutyCycle1 = 0;
+                    m1_stop();
+                }
+                else {
+                    double err1 = abs(targetVelocity1) - abs(m1.velocity);
 
-                double dedt1 = (err1-errprev1)/dt;
-                errint1 += err1*dt;
+                    double kp_1 = 400.0;
+                    double ki_1 = 150.0; // todo: p is ok, but try higher i
+                    double kd_1 = 10.0;
 
-                double u1 = kp_1*err1  + ki_1*errint1 + kd_1*dedt1;
+                    double dedt1 = (err1-errprev1)/dt;
+                    errint1 += err1*dt;
+                    errprev1 = err1;
 
-                // double newTargetVel1 = targetVelocity1 + u1;
-                dutyCycle1 = (int)constrain(u1, 0, 255);
+                    u1 = kp_1*err1  + ki_1*errint1 + kd_1*dedt1;
 
-                if (targetVelocity1 > 0.0)
-                    m1_forward();
-                else
-                    m1_backward();
+                    // double newTargetVel1 = targetVelocity1 + u1;
+                    dutyCycle1 = (int)constrain(u1, 0, 255);
+
+                    if (targetVelocity1 > 0.0)
+                        m1_forward();
+                    else
+                        m1_backward();
+                }
 
                 // PID control Motor 2 (right wheel)
                 // double targetVelocity2 = linearVelocity;
                 double targetVelocity2 = 0.0;
-                if (angularVelocity == 0.0)
+                double u2 = 0.0;
+                if (angularVelocity < 0.05)
                     targetVelocity2 = linearVelocity;
                 else
                     targetVelocity2 = linearVelocity + angularVelocity*HALF_TRACK;
-                double err2 = abs(targetVelocity2) - abs(m2.velocity);
 
-                double kp_2 = 400.0;
-                double ki_2 = 150.0;
-                double kd_2 = 10.0;
+                if (abs(targetVelocity2) < 0.005) {
+                    errint2 = 0.0;
+                    errprev2 = 0.0;
+                    dutyCycle2 = 0;
+                    m2_stop();
+                }
+                else {
+                    double err2 = abs(targetVelocity2) - abs(m2.velocity);
 
-                double dedt2 = (err2-errprev2)/dt;
-                errint2 += err2*dt;
+                    double kp_2 = 400.0;
+                    double ki_2 = 150.0;
+                    double kd_2 = 10.0;
 
-                double u2 = kp_2*err2 + ki_2*errint2 + kd_2*dedt2;
-                
-                //double newTargetVel2 = targetVelocity2 + u2;
-                dutyCycle2 = (int)constrain(u2, 0, 255);
+                    double dedt2 = (err2-errprev2)/dt;
+                    errint2 += err2*dt;
+                    errprev2 = err2;
 
-                if (targetVelocity2 > 0.0)
-                    m2_forward();
-                else
-                    m2_backward();
+                    u2 = kp_2*err2 + ki_2*errint2 + kd_2*dedt2;
+                    
+                    //double newTargetVel2 = targetVelocity2 + u2;
+                    dutyCycle2 = (int)constrain(u2, 0, 255);
 
+                    if (targetVelocity2 > 0.0)
+                        m2_forward();
+                    else
+                        m2_backward();
+                }
 
                 // csv format for graphs
-                // target1,actual1,target2,actual2,u1,duty1,u2,duty2
+                // target1,target2,actual1,actual2,u1,u2,duty1,duty2
 
-                ros_entities->diagnostics_ss << "pid: " 
-                << targetVelocity1 << ","
-                << m1.velocity << ","
-                << targetVelocity2 << ','
-                << m2.velocity << ','
-                << u1 << ','
+                // ros_entities->diagnostics_ss << "pid: " 
+                // << targetVelocity1 << ","
+                // << m1.velocity << ","
+                // << targetVelocity2 << ','
+                // << m2.velocity << ','
+                // << u1 << ','
+                // << dutyCycle1 << ','
+                // << u2 << ','
+                // << dutyCycle2 << ",\n";
+
+                ros_entities->diagnostics_ss 
+                << std::format("{:.3f}", targetVelocity1) << ","
+                << std::format("{:.3f}", targetVelocity2) << ','
+                << std::format("{:.3f}", m1.velocity) << ","
+                << std::format("{:.3f}", m2.velocity) << ','
+                << std::format(" {:.3f}", u1) << ','
+                << std::format("{:.3f}", u2) << ','
                 << dutyCycle1 << ','
-                << u2 << ','
                 << dutyCycle2 << ",\n";
 
             }
             else {
+                double targetVelocity1 = linearVelocity;
                 dutyCycle1 = 100; //m1_vel_to_duty_cycle(linearVelocity);
                 if (linearVelocity > 0.0)
                     m1_forward();
                 else
                     m1_backward();
 
+                double targetVelocity2 = linearVelocity;
                 dutyCycle2 = 100; //m2_vel_to_duty_cycle(linearVelocity);
                 if (linearVelocity > 0.0)
                     m2_forward();
@@ -280,12 +314,20 @@ void loop()
                     m2_backward();
 
                 // 
-                ros_entities->diagnostics_ss << "nopid: " 
-                << linearVelocity << ","
-                << m1.velocity << ","
-                << dutyCycle1 << ','                
-                << linearVelocity << ','
-                << m2.velocity << ','
+                // ros_entities->diagnostics_ss << "nopid: " 
+                // << linearVelocity << ","
+                // << m1.velocity << ","
+                // << dutyCycle1 << ','                
+                // << linearVelocity << ','
+                // << m2.velocity << ','
+                // << dutyCycle2 << ",\n";
+
+                ros_entities->diagnostics_ss 
+                << std::format("{:.3f}", targetVelocity1) << ","
+                << std::format("{:.3f}", m1.velocity) << ","
+                << std::format("{:.3f}", targetVelocity2) << ','
+                << std::format("{:.3f}", m2.velocity) << ','
+                << dutyCycle1 << ','
                 << dutyCycle2 << ",\n";
 
             }
