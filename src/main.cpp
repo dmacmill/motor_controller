@@ -36,6 +36,8 @@ EncoderSnapshot m2;
 
 // Wheel properties
 const double HALF_TRACK = 0.1143;                               // meters
+const double HALF_WHEELBASE = 0.07;                             // meters
+const double WHEEL_RADIUS = 0.03;                               // meters
 const double WHEEL_DIAMETER = 0.06;                             // meters
 const double WHEEL_CIRCUMFRENCE = WHEEL_DIAMETER * 3.141592653; // meters
 const double METERS_PER_COUNT = WHEEL_CIRCUMFRENCE / 1080;      // meters / count
@@ -201,13 +203,9 @@ void loop()
         else{
             if (pid) {
                 // PID control Motor 1 (left wheel)
-                // double targetVelocity1 = linearVelocity;
                 double targetVelocity1 = 0.0;
                 double u1 = 0.0;
-                if (angularVelocity < 0.05)
-                    targetVelocity1 = linearVelocity;
-                else
-                    targetVelocity1 = linearVelocity - angularVelocity*HALF_TRACK;
+                targetVelocity1 = (linearVelocity - angularVelocity*HALF_TRACK);
 
                 if (abs(targetVelocity1) < 0.005) {
                     errint1 = 0.0;
@@ -219,32 +217,43 @@ void loop()
                     double err1 = abs(targetVelocity1) - abs(m1.velocity);
 
                     double kp_1 = 400.0;
-                    double ki_1 = 150.0; // todo: p is ok, but try higher i
-                    double kd_1 = 10.0;
+                    double ki_1 = 150.0;
+                    double kd_1 = 1.0;
 
                     double dedt1 = (err1-errprev1)/dt;
                     errint1 += err1*dt;
+                    errint1 = constrain(errint1, -0.5, 0.5);
                     errprev1 = err1;
 
                     u1 = kp_1*err1  + ki_1*errint1 + kd_1*dedt1;
 
                     // double newTargetVel1 = targetVelocity1 + u1;
-                    dutyCycle1 = (int)constrain(u1, 0, 255);
+                    dutyCycle1 = (int)constrain(u1, 0, 250);
 
                     if (targetVelocity1 > 0.0)
                         m1_forward();
                     else
                         m1_backward();
+
+
+                    ros_entities->diagnostics_ss 
+                        << "left (m1): "
+                        << std::format("{:.3f}", targetVelocity1) << ","
+                        << std::format("{:.3f}", m1.velocity) << ','
+                        << std::format("{:.3f}", err1) << ","
+                        << std::format("{:.3f}", errint1) << ','
+                        << std::format("{:.3f}", dedt1) << ','
+                        << std::format("{:.3f}", kp_1 * err1) << ','
+                        << std::format("{:.3f}", ki_1 * errint1) << ','
+                        << std::format("{:.3f}", kd_1 * dedt1) << ','
+                        << std::format(" {:.3f}", u1) << ','
+                        << dutyCycle1 << ",\n";
                 }
 
                 // PID control Motor 2 (right wheel)
-                // double targetVelocity2 = linearVelocity;
                 double targetVelocity2 = 0.0;
                 double u2 = 0.0;
-                if (angularVelocity < 0.05)
-                    targetVelocity2 = linearVelocity;
-                else
-                    targetVelocity2 = linearVelocity + angularVelocity*HALF_TRACK;
+                targetVelocity2 = (linearVelocity + angularVelocity*HALF_TRACK);
 
                 if (abs(targetVelocity2) < 0.005) {
                     errint2 = 0.0;
@@ -257,48 +266,53 @@ void loop()
 
                     double kp_2 = 400.0;
                     double ki_2 = 150.0;
-                    double kd_2 = 10.0;
+                    double kd_2 = 1.0;
 
                     double dedt2 = (err2-errprev2)/dt;
                     errint2 += err2*dt;
+                    errint2 = constrain(errint2, -0.5, 0.5);
                     errprev2 = err2;
 
                     u2 = kp_2*err2 + ki_2*errint2 + kd_2*dedt2;
                     
                     //double newTargetVel2 = targetVelocity2 + u2;
-                    dutyCycle2 = (int)constrain(u2, 0, 255);
+                    dutyCycle2 = (int)constrain(u2, 0, 250);
 
                     if (targetVelocity2 > 0.0)
                         m2_forward();
                     else
                         m2_backward();
+
+                    ros_entities->diagnostics_ss 
+                        << "right (m2): "
+                        << std::format("{:.3f}", targetVelocity2) << ","
+                        << std::format("{:.3f}", m2.velocity) << ','
+                        << std::format("{:.3f}", err2) << ","
+                        << std::format("{:.3f}", errint2) << ','
+                        << std::format("{:.3f}", dedt2) << ','
+                        << std::format("{:.3f}", kp_2 * err2) << ','
+                        << std::format("{:.3f}", ki_2 * errint2) << ','
+                        << std::format("{:.3f}", kd_2 * dedt2) << ','
+                        << std::format(" {:.3f}", u2) << ','
+                        << dutyCycle2 << ",\n";
                 }
 
                 // csv format for graphs
                 // target1,target2,actual1,actual2,u1,u2,duty1,duty2
 
-                // ros_entities->diagnostics_ss << "pid: " 
-                // << targetVelocity1 << ","
-                // << m1.velocity << ","
-                // << targetVelocity2 << ','
-                // << m2.velocity << ','
-                // << u1 << ','
+                // ros_entities->diagnostics_ss 
+                // << std::format("{:.3f}", targetVelocity1) << ","
+                // << std::format("{:.3f}", targetVelocity2) << ','
+                // << std::format("{:.3f}", m1.velocity) << ","
+                // << std::format("{:.3f}", m2.velocity) << ','
+                // << std::format(" {:.3f}", u1) << ','
+                // << std::format("{:.3f}", u2) << ','
                 // << dutyCycle1 << ','
-                // << u2 << ','
                 // << dutyCycle2 << ",\n";
-
-                ros_entities->diagnostics_ss 
-                << std::format("{:.3f}", targetVelocity1) << ","
-                << std::format("{:.3f}", targetVelocity2) << ','
-                << std::format("{:.3f}", m1.velocity) << ","
-                << std::format("{:.3f}", m2.velocity) << ','
-                << std::format(" {:.3f}", u1) << ','
-                << std::format("{:.3f}", u2) << ','
-                << dutyCycle1 << ','
-                << dutyCycle2 << ",\n";
 
             }
             else {
+                // no PID, just 100 duty cycle
                 double targetVelocity1 = linearVelocity;
                 dutyCycle1 = 100; //m1_vel_to_duty_cycle(linearVelocity);
                 if (linearVelocity > 0.0)
@@ -351,7 +365,7 @@ void loop()
         int m2_count = m2.count;
         interrupts();
 
-        if (m1_count != m1.prev_count || m2_count != m2.prev_count) {
+        // if (m1_count != m1.prev_count || m2_count != m2.prev_count) {
             double rot1 = m1_count * 360.0 / (12 * 90); // 90 is encoder motor ratio. 12 is encoder motor ppr.
             double prev_rot1 = m1.prev_count * 360.0 / (12 * 90);
 
@@ -407,7 +421,7 @@ void loop()
             // reset prev counts
             m1.prev_count = m1_count;    
             m2.prev_count = m2_count;
-        }
+        // }
 
         pressed = false;
     }
