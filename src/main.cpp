@@ -174,8 +174,6 @@ void setup()
     set_microros_serial_transports(Serial);
     
     delay(2000);
-    
-    // Serial.println("Testing DC Motor...");
 }
 
 
@@ -297,18 +295,6 @@ void loop()
                         << dutyCycle2 << ",\n";
                 }
 
-                // csv format for graphs
-                // target1,target2,actual1,actual2,u1,u2,duty1,duty2
-
-                // ros_entities->diagnostics_ss 
-                // << std::format("{:.3f}", targetVelocity1) << ","
-                // << std::format("{:.3f}", targetVelocity2) << ','
-                // << std::format("{:.3f}", m1.velocity) << ","
-                // << std::format("{:.3f}", m2.velocity) << ','
-                // << std::format(" {:.3f}", u1) << ','
-                // << std::format("{:.3f}", u2) << ','
-                // << dutyCycle1 << ','
-                // << dutyCycle2 << ",\n";
 
             }
             else {
@@ -328,14 +314,6 @@ void loop()
                     m2_backward();
 
                 // 
-                // ros_entities->diagnostics_ss << "nopid: " 
-                // << linearVelocity << ","
-                // << m1.velocity << ","
-                // << dutyCycle1 << ','                
-                // << linearVelocity << ','
-                // << m2.velocity << ','
-                // << dutyCycle2 << ",\n";
-
                 ros_entities->diagnostics_ss 
                 << std::format("{:.3f}", targetVelocity1) << ","
                 << std::format("{:.3f}", m1.velocity) << ","
@@ -365,63 +343,49 @@ void loop()
         int m2_count = m2.count;
         interrupts();
 
-        // if (m1_count != m1.prev_count || m2_count != m2.prev_count) {
-            double rot1 = m1_count * 360.0 / (12 * 90); // 90 is encoder motor ratio. 12 is encoder motor ppr.
-            double prev_rot1 = m1.prev_count * 360.0 / (12 * 90);
+        double rot1 = m1_count * 360.0 / (12 * 90); // 90 is encoder motor ratio. 12 is encoder motor ppr.
+        double prev_rot1 = m1.prev_count * 360.0 / (12 * 90);
 
-            // use the counts and not the degrees for distance. 360 deg  = 1080 count
-            int delta1 = m1_count - m1.prev_count;
-            double distance_1 = delta1 * METERS_PER_COUNT;
-            m1.position += distance_1; // unnecessary, but nice sanity check
+        // use the counts and not the degrees for distance. 360 deg  = 1080 count
+        int delta1 = m1_count - m1.prev_count;
+        double distance_1 = delta1 * METERS_PER_COUNT;
+        m1.position += distance_1; // unnecessary, but nice sanity check
 
-            // and the instantaneous velocity
-            double lin_vel1 = distance_1 / dt;
-            m1.velocity = m1.velocity * 0.8
-                        + lin_vel1    * 0.2;   // low-pass filter for random jolt avoidance
+        // and the instantaneous velocity
+        double lin_vel1 = distance_1 / dt;
+        m1.velocity = m1.velocity * 0.8
+                    + lin_vel1    * 0.2;   // low-pass filter for random jolt avoidance
 
-            // and for the angular velocity (of this wheel instant)
-            m1.omega = delta1 * (2 * PI / 1080) / dt;
+        // and for the angular velocity (of this wheel instant)
+        m1.omega = delta1 * (2 * PI / 1080) / dt;
 
-            // // Serial.print("enable1: ");
-            // // Serial.print(std::fmod(rot1, 360.0));
-            // // Serial.print("°  \t");
-            // Serial.print("count=");
-            // Serial.print(m1_count);
-            // Serial.print(" delta=");
-            // Serial.print(delta1);
-            // // Serial.print(" dt: ");
-            // // Serial.print(dt, 6);
-            // // Serial.print(" secs");
-            // Serial.print("\t lin_vel=");
-            // Serial.print(lin_vel1);
-            // Serial.print(" velocity=");
-            // Serial.print(m1.velocity);
-            // Serial.print(" omega=");
-            // Serial.print(m1.omega);
-            // Serial.print("\t so far: ");
-            // Serial.print(m1.position, 4);
-            // Serial.println("");
+        // // Serial.print("enable1: ");
+        // // Serial.print(std::fmod(rot1, 360.0));
+        // // Serial.print("°  \t");
+        // Serial.print("count=");
+        // Serial.print(m1_count);
+        // Serial.print(" delta=");
+        // Serial.print(delta1);
 
-            ///////////////////////////////////////////
-            // m2
-            double rot2 = m2_count * 360.0 / (12 * 90);
-            double prev_rot2 = m1.prev_count * 360.0 / (12 * 90);
-            // position
-            int delta2 = m2_count - m2.prev_count;
-            double distance_2 = delta2 * METERS_PER_COUNT;
-            m2.position += distance_2;
-            // linear velocity
-            double lin_vel2 = distance_2 / dt;
-            m2.velocity = m2.velocity * 0.8 +
-                        + lin_vel2    * 0.2;
-            // angular velocity (sorta)
-            m2.omega = delta2 * (2 * PI / 1080) / dt;
+        ///////////////////////////////////////////
+        // m2
+        double rot2 = m2_count * 360.0 / (12 * 90);
+        double prev_rot2 = m1.prev_count * 360.0 / (12 * 90);
+        // position
+        int delta2 = m2_count - m2.prev_count;
+        double distance_2 = delta2 * METERS_PER_COUNT;
+        m2.position += distance_2;
+        // linear velocity
+        double lin_vel2 = distance_2 / dt;
+        m2.velocity = m2.velocity * 0.8 +
+                    + lin_vel2    * 0.2;
+        // angular velocity (sorta)
+        m2.omega = delta2 * (2 * PI / 1080) / dt;
 
-            ///////////////////////////////////////////
-            // reset prev counts
-            m1.prev_count = m1_count;    
-            m2.prev_count = m2_count;
-        // }
+        ///////////////////////////////////////////
+        // reset prev counts
+        m1.prev_count = m1_count;    
+        m2.prev_count = m2_count;
 
         pressed = false;
     }
