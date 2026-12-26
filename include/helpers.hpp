@@ -55,6 +55,19 @@ void m2_backward()
     digitalWrite(MOTOR2_PIN2, HIGH);
 }
 
+void m1_stop()
+{
+    digitalWrite(MOTOR1_PIN1, LOW);
+    digitalWrite(MOTOR1_PIN2, LOW);
+}
+
+
+void m2_stop()
+{
+    digitalWrite(MOTOR2_PIN1, LOW);
+    digitalWrite(MOTOR2_PIN2, LOW);
+}
+
 void motors_stop()
 {
     digitalWrite(MOTOR1_PIN1, LOW);

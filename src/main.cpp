@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <atomic>
+#include <format>
 
 #include "soc/gpio_struct.h"
 
@@ -21,7 +22,8 @@ const int resolution = 8;
 
 // Encoder state
 struct EncoderSnapshot {
-    volatile int count = 0; // todo: integer overflow/underflow, what do
+    // volatile int count = 0; 
+    volatile std::atomic<int> count; // todo: integer overflow/underflow, what do
     int prev_count = 0;
 
     double position = 0;
@@ -33,6 +35,9 @@ EncoderSnapshot m1;
 EncoderSnapshot m2;
 
 // Wheel properties
+const double HALF_TRACK = 0.1143;                               // meters
+const double HALF_WHEELBASE = 0.07;                             // meters
+const double WHEEL_RADIUS = 0.03;                               // meters
 const double WHEEL_DIAMETER = 0.06;                             // meters
 const double WHEEL_CIRCUMFRENCE = WHEEL_DIAMETER * 3.141592653; // meters
 const double METERS_PER_COUNT = WHEEL_CIRCUMFRENCE / 1080;      // meters / count
@@ -61,8 +66,8 @@ void cmd_vel_callback(const void * msgin) {
     const auto * twist_msg = static_cast<const geometry_msgs__msg__Twist *>(msgin);
     linearVelocity = twist_msg->linear.x;
     angularVelocity = twist_msg->angular.z;
-    // digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
 }
+
 void diagnostics_callback(rcl_timer_t * timer, int64_t last_call_time) {
     (void)timer;
     (void)last_call_time;
@@ -95,16 +100,20 @@ void diagnostics_callback(rcl_timer_t * timer, int64_t last_call_time) {
 // rising edge of the phase A signal (pos/vel) of the 1 motor
 void IRAM_ATTR HandleEncoderInterrupt1()
 {
-    digitalRead(ENCPULSEB1_PIN) == LOW ? ++m1.count : --m1.count;
-    // gpio_get_level((gpio_num_t)ENCPULSEB1_PIN) == LOW ? ++m1.count : --m1.count;
-    // (GPIO.in & (1UL << ENCPULSEB1_PIN)) == LOW ? ++m1.count : --m1.count;
+    digitalRead(ENCPULSEB1_PIN) == LOW ?
+      m1.count.fetch_add(1, std::memory_order_relaxed) : 
+      m1.count.fetch_sub(1, std::memory_order_relaxed);
+
+    // digitalRead(ENCPULSEB1_PIN) == LOW ? ++m1.count : --m1.count;
 }
 
 // rising edge of the phase A signal (pos/vel) of the 2 motor
 void IRAM_ATTR HandleEncoderInterrupt2()
 {
     // forwards = high because the motor is flipped around
-    digitalRead(ENCPULSEB2_PIN) == HIGH ? ++m2.count : --m2.count;
+    digitalRead(ENCPULSEB2_PIN) == HIGH ? 
+      m2.count.fetch_add(1, std::memory_order_relaxed) :
+      m2.count.fetch_sub(1, std::memory_order_relaxed);
 }
 
 void IRAM_ATTR HandleBtnInterrupt() 
@@ -114,17 +123,17 @@ void IRAM_ATTR HandleBtnInterrupt()
 
 /// @brief check in the main thread if the button was toggled, then perform
 /// button ops.
-void checkButton () {
-    if (pressed.exchange(false, std::memory_order_relaxed)) {
-        uint32_t now = millis();
-        // 100 ms debounce
-        if (now - lastTimeBtnPressed >= 100) {
-            lastTimeBtnPressed = now;
-            moving = !moving;
-            ros_entities->diagnostics_ss << "MOVING SET TO " << (moving?"TRUE\n":"FALSE\n");
-        }
-    }
-}
+// void checkButton () {
+//     if (pressed.exchange(false, std::memory_order_relaxed)) {
+//         uint32_t now = millis();
+//         // 100 ms debounce
+//         if (now - lastTimeBtnPressed >= 100) {
+//             lastTimeBtnPressed = now;
+//             moving = !moving;
+//             ros_entities->diagnostics_ss << "MOVING SET TO " << (moving?"TRUE\n":"FALSE\n");
+//         }
+//     }
+// }
 
 
 
@@ -165,8 +174,6 @@ void setup()
     set_microros_serial_transports(Serial);
     
     delay(2000);
-    
-    // Serial.println("Testing DC Motor...");
 }
 
 
@@ -178,7 +185,7 @@ void loop()
     // Checking microros2 agent loop
     checkAgentAndSpin(ros_entities); // also reconnects to microros
 
-    checkButton();
+    // checkButton();
 
     // Begin motor control loop, run every 20 ms (50 hz)
     if (now - lastControlRead >= 20000) {
@@ -194,69 +201,112 @@ void loop()
         else{
             if (pid) {
                 // PID control Motor 1 (left wheel)
-                double targetVelocity1 = linearVelocity; // todo: change this to use inv. kinematics 
-                double err1 = abs(targetVelocity1) - abs(m1.velocity);
+                double targetVelocity1 = 0.0;
+                double u1 = 0.0;
+                targetVelocity1 = (linearVelocity - angularVelocity*HALF_TRACK);
 
-                double kp_1 = 300.0;
-                double ki_1 = 150.0; // todo: p is ok, but try higher i
-                double kd_1 = 10.0;
+                if (abs(targetVelocity1) < 0.005) {
+                    errint1 = 0.0;
+                    errprev1 = 0.0;
+                    dutyCycle1 = 0;
+                    m1_stop();
+                }
+                else {
+                    double err1 = abs(targetVelocity1) - abs(m1.velocity);
 
-                double dedt1 = (err1-errprev1)/dt;
-                errint1 += err1*dt;
+                    double kp_1 = 400.0;
+                    double ki_1 = 150.0;
+                    double kd_1 = 1.0;
 
-                double u1 = kp_1*err1  + ki_1*errint1 + kd_1*dedt1;
+                    double dedt1 = (err1-errprev1)/dt;
+                    errint1 += err1*dt;
+                    errint1 = constrain(errint1, -0.5, 0.5);
+                    errprev1 = err1;
 
-                // double newTargetVel1 = targetVelocity1 + u1;
-                dutyCycle1 = (int)constrain(u1, 0, 255);
+                    u1 = kp_1*err1  + ki_1*errint1 + kd_1*dedt1;
 
-                if (linearVelocity > 0.0)
-                    m1_forward();
-                else
-                    m1_backward();
+                    // double newTargetVel1 = targetVelocity1 + u1;
+                    dutyCycle1 = (int)constrain(u1, 0, 250);
+
+                    if (targetVelocity1 > 0.0)
+                        m1_forward();
+                    else
+                        m1_backward();
+
+
+                    ros_entities->diagnostics_ss 
+                        << "left (m1): "
+                        << std::format("{:.3f}", targetVelocity1) << ","
+                        << std::format("{:.3f}", m1.velocity) << ','
+                        << std::format("{:.3f}", err1) << ","
+                        << std::format("{:.3f}", errint1) << ','
+                        << std::format("{:.3f}", dedt1) << ','
+                        << std::format("{:.3f}", kp_1 * err1) << ','
+                        << std::format("{:.3f}", ki_1 * errint1) << ','
+                        << std::format("{:.3f}", kd_1 * dedt1) << ','
+                        << std::format(" {:.3f}", u1) << ','
+                        << dutyCycle1 << ",\n";
+                }
 
                 // PID control Motor 2 (right wheel)
-                double targetVelocity2 = linearVelocity; // todo: change this to use inv. kinematics
-                double err2 = abs(targetVelocity2) - abs(m2.velocity);
+                double targetVelocity2 = 0.0;
+                double u2 = 0.0;
+                targetVelocity2 = (linearVelocity + angularVelocity*HALF_TRACK);
 
-                double kp_2 = 300.0;
-                double ki_2 = 150.0;
-                double kd_2 = 10.0;
+                if (abs(targetVelocity2) < 0.005) {
+                    errint2 = 0.0;
+                    errprev2 = 0.0;
+                    dutyCycle2 = 0;
+                    m2_stop();
+                }
+                else {
+                    double err2 = abs(targetVelocity2) - abs(m2.velocity);
 
-                double dedt2 = (err2-errprev2)/dt;
-                errint2 += err2*dt;
+                    double kp_2 = 400.0;
+                    double ki_2 = 150.0;
+                    double kd_2 = 1.0;
 
-                double u2 = kp_2*err2 + ki_2*errint2 + kd_2*dedt2;
-                
-                //double newTargetVel2 = targetVelocity2 + u2;
-                dutyCycle2 = (int)constrain(u2, 0, 255);
+                    double dedt2 = (err2-errprev2)/dt;
+                    errint2 += err2*dt;
+                    errint2 = constrain(errint2, -0.5, 0.5);
+                    errprev2 = err2;
 
-                if (linearVelocity > 0.0)
-                    m2_forward();
-                else
-                    m2_backward();
+                    u2 = kp_2*err2 + ki_2*errint2 + kd_2*dedt2;
+                    
+                    //double newTargetVel2 = targetVelocity2 + u2;
+                    dutyCycle2 = (int)constrain(u2, 0, 250);
 
+                    if (targetVelocity2 > 0.0)
+                        m2_forward();
+                    else
+                        m2_backward();
 
-                // csv format for graphs
-                // target1,actual1,target2,actual2,u1,duty1,u2,duty2
+                    ros_entities->diagnostics_ss 
+                        << "right (m2): "
+                        << std::format("{:.3f}", targetVelocity2) << ","
+                        << std::format("{:.3f}", m2.velocity) << ','
+                        << std::format("{:.3f}", err2) << ","
+                        << std::format("{:.3f}", errint2) << ','
+                        << std::format("{:.3f}", dedt2) << ','
+                        << std::format("{:.3f}", kp_2 * err2) << ','
+                        << std::format("{:.3f}", ki_2 * errint2) << ','
+                        << std::format("{:.3f}", kd_2 * dedt2) << ','
+                        << std::format(" {:.3f}", u2) << ','
+                        << dutyCycle2 << ",\n";
+                }
 
-                ros_entities->diagnostics_ss << "pid: " 
-                << targetVelocity1 << ","
-                << m1.velocity << ","
-                << targetVelocity2 << ','
-                << m2.velocity << ','
-                << u1 << ','
-                << dutyCycle1 << ','
-                << u2 << ','
-                << dutyCycle2 << ",\n";
 
             }
             else {
+                // no PID, just 100 duty cycle
+                double targetVelocity1 = linearVelocity;
                 dutyCycle1 = 100; //m1_vel_to_duty_cycle(linearVelocity);
                 if (linearVelocity > 0.0)
                     m1_forward();
                 else
                     m1_backward();
 
+                double targetVelocity2 = linearVelocity;
                 dutyCycle2 = 100; //m2_vel_to_duty_cycle(linearVelocity);
                 if (linearVelocity > 0.0)
                     m2_forward();
@@ -264,12 +314,12 @@ void loop()
                     m2_backward();
 
                 // 
-                ros_entities->diagnostics_ss << "nopid: " 
-                << linearVelocity << ","
-                << m1.velocity << ","
-                << dutyCycle1 << ','                
-                << linearVelocity << ','
-                << m2.velocity << ','
+                ros_entities->diagnostics_ss 
+                << std::format("{:.3f}", targetVelocity1) << ","
+                << std::format("{:.3f}", m1.velocity) << ","
+                << std::format("{:.3f}", targetVelocity2) << ','
+                << std::format("{:.3f}", m2.velocity) << ','
+                << dutyCycle1 << ','
                 << dutyCycle2 << ",\n";
 
             }
@@ -293,63 +343,49 @@ void loop()
         int m2_count = m2.count;
         interrupts();
 
-        if (m1_count != m1.prev_count || m2_count != m2.prev_count) {
-            double rot1 = m1_count * 360.0 / (12 * 90); // 90 is encoder motor ratio. 12 is encoder motor ppr.
-            double prev_rot1 = m1.prev_count * 360.0 / (12 * 90);
+        double rot1 = m1_count * 360.0 / (12 * 90); // 90 is encoder motor ratio. 12 is encoder motor ppr.
+        double prev_rot1 = m1.prev_count * 360.0 / (12 * 90);
 
-            // use the counts and not the degrees for distance. 360 deg  = 1080 count
-            int delta1 = m1_count - m1.prev_count;
-            double distance_1 = delta1 * METERS_PER_COUNT;
-            m1.position += distance_1; // unnecessary, but nice sanity check
+        // use the counts and not the degrees for distance. 360 deg  = 1080 count
+        int delta1 = m1_count - m1.prev_count;
+        double distance_1 = delta1 * METERS_PER_COUNT;
+        m1.position += distance_1; // unnecessary, but nice sanity check
 
-            // and the instantaneous velocity
-            double lin_vel1 = distance_1 / dt;
-            m1.velocity = m1.velocity * 0.8
-                        + lin_vel1    * 0.2;   // low-pass filter for random jolt avoidance
+        // and the instantaneous velocity
+        double lin_vel1 = distance_1 / dt;
+        m1.velocity = m1.velocity * 0.8
+                    + lin_vel1    * 0.2;   // low-pass filter for random jolt avoidance
 
-            // and for the angular velocity (of this wheel instant)
-            m1.omega = delta1 * (2 * PI / 1080) / dt;
+        // and for the angular velocity (of this wheel instant)
+        m1.omega = delta1 * (2 * PI / 1080) / dt;
 
-            // // Serial.print("enable1: ");
-            // // Serial.print(std::fmod(rot1, 360.0));
-            // // Serial.print("°  \t");
-            // Serial.print("count=");
-            // Serial.print(m1_count);
-            // Serial.print(" delta=");
-            // Serial.print(delta1);
-            // // Serial.print(" dt: ");
-            // // Serial.print(dt, 6);
-            // // Serial.print(" secs");
-            // Serial.print("\t lin_vel=");
-            // Serial.print(lin_vel1);
-            // Serial.print(" velocity=");
-            // Serial.print(m1.velocity);
-            // Serial.print(" omega=");
-            // Serial.print(m1.omega);
-            // Serial.print("\t so far: ");
-            // Serial.print(m1.position, 4);
-            // Serial.println("");
+        // // Serial.print("enable1: ");
+        // // Serial.print(std::fmod(rot1, 360.0));
+        // // Serial.print("°  \t");
+        // Serial.print("count=");
+        // Serial.print(m1_count);
+        // Serial.print(" delta=");
+        // Serial.print(delta1);
 
-            ///////////////////////////////////////////
-            // m2
-            double rot2 = m2_count * 360.0 / (12 * 90);
-            double prev_rot2 = m1.prev_count * 360.0 / (12 * 90);
-            // position
-            int delta2 = m2_count - m2.prev_count;
-            double distance_2 = delta2 * METERS_PER_COUNT;
-            m2.position += distance_2;
-            // linear velocity
-            double lin_vel2 = distance_2 / dt;
-            m2.velocity = m2.velocity * 0.8 +
-                        + lin_vel2    * 0.2;
-            // angular velocity (sorta)
-            m2.omega = delta2 * (2 * PI / 1080) / dt;
+        ///////////////////////////////////////////
+        // m2
+        double rot2 = m2_count * 360.0 / (12 * 90);
+        double prev_rot2 = m1.prev_count * 360.0 / (12 * 90);
+        // position
+        int delta2 = m2_count - m2.prev_count;
+        double distance_2 = delta2 * METERS_PER_COUNT;
+        m2.position += distance_2;
+        // linear velocity
+        double lin_vel2 = distance_2 / dt;
+        m2.velocity = m2.velocity * 0.8 +
+                    + lin_vel2    * 0.2;
+        // angular velocity (sorta)
+        m2.omega = delta2 * (2 * PI / 1080) / dt;
 
-            ///////////////////////////////////////////
-            // reset prev counts
-            m1.prev_count = m1_count;    
-            m2.prev_count = m2_count;
-        }
+        ///////////////////////////////////////////
+        // reset prev counts
+        m1.prev_count = m1_count;    
+        m2.prev_count = m2_count;
 
         pressed = false;
     }
