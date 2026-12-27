@@ -234,6 +234,21 @@ void loop()
                         m1_backward();
 
 
+                    // publish wheel data
+                    if (ros_entities != nullptr) {
+                        double wheel_vels [2] = {targetVelocity1, m1.velocity};
+                        auto data = rosidl_runtime_c__float64__Sequence(wheel_vels);
+                        data.capacity = 2;
+                        data.size = 2;
+                        ros_entities->wheel_vels_msg.data = std::move(data);
+                        ros_entities->wheel_vels_msg.layout.data_offset = 0;
+
+                        RCSOFTCHECK(rcl_publish(
+                            &(ros_entities->wheel_vels_publisher),
+                            &(ros_entities->wheel_vels_msg),
+                            nullptr));
+                    }
+
                     ros_entities->diagnostics_ss 
                         << "left (m1): "
                         << std::format("{:.3f}", targetVelocity1) << ","

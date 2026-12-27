@@ -15,6 +15,7 @@
 
 #include <rosidl_runtime_c/string_functions.h>
 #include <std_msgs/msg/string.h>
+#include <std_msgs/msg/float64_multi_array.h>
 #include <geometry_msgs/msg/twist.h>
 // #include <nav_msgs/msg/odometry.h> for publishing later
 
@@ -68,13 +69,18 @@ struct RosEntities {
     std_msgs__msg__String diagnostics_msg;
     std::stringstream diagnostics_ss;
 
+    rcl_publisher_t wheel_vels_publisher; // shouldn't need timer
+    std_msgs__msg__Float64MultiArray wheel_vels_msg;
+
 
     bool support_initialized = false;
     bool executor_initialized = false;
     bool node_initialized = false;
     bool subscription_initialized = false;
-    bool publisher_initialized = false;
+    bool diagnostics_publisher_initialized = false;
     bool diagnostics_msg_initialized = false;
+    bool wheel_vels_publisher_initialized = false;
+    bool wheel_vels_msg_initialized = false;
     bool timer_initialized = false;
 };
 
@@ -171,7 +177,7 @@ std::unique_ptr<RosEntities>  microros_setup() {
     ) != RCL_RET_OK) {
         ros_entities.reset();
     }
-    ros_entities->publisher_initialized = true;
+    ros_entities->diagnostics_publisher_initialized = true;
 
     // Create diagnostics timer
     if (rclc_timer_init_default(
@@ -183,6 +189,24 @@ std::unique_ptr<RosEntities>  microros_setup() {
         ros_entities.reset();
     }
     ros_entities->timer_initialized = true;
+
+    // Initialize wheel vels message
+    if (!std_msgs__msg__Float64MultiArray__init(&ros_entities->wheel_vels_msg)) {
+        ros_entities.reset();
+    }
+    ros_entities->wheel_vels_msg_initialized = true;
+
+    // Create wheel vels publisher
+    if (rclc_publisher_init(
+        &ros_entities->wheel_vels_publisher,
+        &ros_entities->microros_node,
+        ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Float64MultiArray),
+        "/wheel_vels",
+        &rmw_qos_profile_default
+    ) != RCL_RET_OK) {
+        ros_entities.reset();
+    }
+    ros_entities->wheel_vels_publisher_initialized = true;
 
 
     // Add timer to executor
@@ -211,9 +235,15 @@ RosEntities::~RosEntities() {
     if (this->timer_initialized)
         RCSOFTCHECK(rcl_timer_fini(&this->diagnostics_timer));
     
-    if (this->publisher_initialized) {
+    if (this->diagnostics_publisher_initialized) {
         RCSOFTCHECK(rcl_publisher_fini(
             &this->diagnostics_publisher,
+            &this->microros_node
+        ));
+    }
+    if (this->wheel_vels_publisher_initialized) {
+        RCSOFTCHECK(rcl_publisher_fini(
+            &this->wheel_vels_publisher,
             &this->microros_node
         ));
     }
@@ -234,6 +264,9 @@ RosEntities::~RosEntities() {
     // Free dynamically allocated message data
     if (this->diagnostics_msg_initialized)
         std_msgs__msg__String__fini(&this->diagnostics_msg);
+
+    if (this->wheel_vels_msg_initialized)
+        std_msgs__msg__Float64MultiArray__fini(&this->wheel_vels_msg);
 }
 
 
